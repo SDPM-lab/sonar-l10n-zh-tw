@@ -92,7 +92,23 @@ This plugin is intentionally minimal — it does **not** add any extensions:
 ### Consistency
 
 - Reuse translations already established in `core_zh_Hant.properties`. Search the file for an existing entry before inventing new wording for the same English term.
-- When upstream adds new keys, add them to `core.properties` (English baseline) AND `core_zh_Hant.properties` in the same commit. Keep them in approximately the same order/section as upstream.
+- When upstream adds new keys, add them to `core.properties` (English baseline) AND `core_zh_Hant.properties` in the same commit. In `core.properties`, keep them in the same order as upstream.
+
+### Version sections in `core_zh_Hant.properties`
+
+Translations added for a SonarQube version go in that version's own section at the **bottom** of `core_zh_Hant.properties`, not next to related keys higher up in the file.
+
+- Each section starts with a header in exactly this format, with one blank line before and after it:
+
+  ```
+  # ========== 26.11 ==========
+  ```
+
+- Sections are in ascending version order, so a new version's section is appended after the last one.
+- A section holds exactly the keys that are new in that version, meaning present in that version's upstream English file and absent from the previous version's. Within the section, keep upstream order.
+- A key that upstream removed and later re-added belongs to the section of the version that re-added it.
+- When upstream only changes the English text of an existing key, update the translation **in place**. Do not move the key to the new section.
+- When upstream removes a key, delete it from whichever section it is in.
 
 ## Version & Release Workflow
 
@@ -101,7 +117,15 @@ The plugin version tracks the SonarQube version it targets (e.g., `26.4` targets
 1. Update `<version>` in `pom.xml`.
 2. Update `<tag>sonar-l10n-zh-tw-X.Y</tag>` in `pom.xml` `<scm>` block to match.
 3. Update the **Compatibility Matrix** in `README.md` — add a new column for the new SonarQube version mapped to the new plugin version.
-4. Sync any new/changed keys from upstream SonarQube's `core.properties` into both `core.properties` (English) and `core_zh_Hant.properties` (zh-Hant translation).
+4. Sync any new/changed keys from upstream into both `core.properties` (English) and `core_zh_Hant.properties` (zh-Hant translation). New keys go in a new version section at the bottom of `core_zh_Hant.properties` (see "Version sections" above).
+   - The upstream English source is `libs/sq-server-commons/src/l10n/default.ts` in `SonarSource/sonarqube-webapp`, at tag `sqcb-X.Y.0` (for example `sqcb-26.11.0`). Download that tag and the previous version's tag, and diff them to get the added, removed and changed keys.
+   - Do not use `sonar-core/src/main/resources/org/sonar/l10n/core.properties` in `SonarSource/sonarqube`. It is a legacy file that no longer changes between versions.
+   - `core.properties` is that `default.ts` written out as `key=value` lines in the same order, so after the sync its key set and values must equal the tag's exactly.
+   - **Layout from `sqcb-26.12.0` on:** `default.ts` holds no messages. It imports `libs/sq-server-commons/src/l10n/default/*.json` (flat `"key": "value"` objects) and builds `defaultMessages` by spreading them in the order its `...xxxMessages` lines give (26.12: shared, dictionary, billing, onboarding, administration, projects, quality, security, measures, portfolios). Download `default.ts` and every JSON it imports, then merge them in that spread order: a key keeps the position where it first appears and takes the value from the last file that defines it, as JS object spread does. Up to `sqcb-26.11.0`, `default.ts` is one TS object literal: parse its keys (bare or quoted) and string values (joined with `+` where split across lines), and skip the comments.
+   - Writing `core.properties`: one `key=value` line per message, no comments. Escape only `=` in keys (`alerts.operator.\==equals`) and newlines in values (`\n`). Keep spaces in keys (`metric_domain.Integration Tests`) and leading or trailing spaces in values as they are. Stop and check by hand if a value has a backslash, tab or carriage return. Before syncing, check that the writer turns the previous tag back into the current `core.properties` line for line. Afterwards, compare the new file with the English `core.properties` of the reference project below at its matching tag. In 26.12 both checks matched exactly.
+   - A large removal can be real. In 26.12 upstream deleted about 900 unused keys (`SC-59857 Remove 876 unused Server localization messages`). Read the commits between the two tags (`gh api repos/SonarSource/sonarqube-webapp/compare/sqcb-A.0...sqcb-B.0`) before you assume keys moved somewhere else, and search the tag's file tree for other message files.
+   - Drafting translations: `xuhuisheng/sonar-l10n-zh` (tag `sonar-l10n-zh-plugin-X.Y`, file `src/main/resources/org/sonar/l10n/core_zh.properties`) is a Simplified Chinese bundle for the same keys and serves only as a reference. It is machine-translated and has real errors, so check every string against the English and apply the Translation Standards above. Do not convert it with a script and use the result as is.
+   - Check every new or changed translation: its key set equals `core.properties`; ICU placeholders (`{x}`, `{n, plural, one {...} other {...}}`), HTML-like tags and `\n` match the English (parse ICU syntax; a plain regex reports plural branch text as placeholders); no Simplified-only characters.
 5. Run `mvn clean test` and verify `bundles_should_be_up_to_date` passes.
 6. Run `mvn clean package` to produce the release JAR.
 7. Commit with message `Update version X.Y`.
@@ -210,3 +234,15 @@ This runs compilation, unit tests (including `I18nMatchers.assertBundlesUpToDate
 - A second smoke test (`testTraditionalChinesePackPlugin`) exercises the plugin's `define()` path purely for coverage
 
 When adding a new translation key, run `mvn test` locally and confirm the bundle test passes before pushing.
+
+## Git worktrees: merge and remove
+
+- Every git worktree created for a task must be finished off: merge its branch back into the branch it was started from, then remove the worktree (`git worktree remove <path>`) and delete its branch (`git branch -d <branch>`).
+- Do not leave worktrees behind when the work is done; check `git worktree list` before ending the task.
+- If a worktree cannot be merged yet, say so explicitly instead of leaving it behind silently.
+
+## Test scope: run only what the change touches
+
+When a change needs testing, run only the tests related to it: the test files for the modules you edited, plus the tests that directly depend on them (for example a golden-file or docs-sync test that reads what you changed). Do not re-run the whole suite.
+
+This takes precedence over any other line in this file that asks for the whole suite to be run locally. Run the whole suite only when the user asks for it.
